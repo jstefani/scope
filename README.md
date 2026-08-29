@@ -1,0 +1,66 @@
+# scope
+
+xy / ms oscilloscope for [norns](https://monome.org/docs/norns/)
+
+CRT phosphor beam. listens to hardware input, master output, or both. analysis only — no audio out.
+
+## requirements
+
+- norns
+- **SYSTEM > RESTART after first install** so `Engine_Scope` compiles
+
+## controls
+
+| control | function |
+|---------|----------|
+| **K1** | MS / XY / time |
+| **K2** | freeze (E1 still trims) |
+| **K3** | source: in / out / both |
+| **E1** | gain (trim; auto-gain on by default) |
+| **E2** | timebase (3ms–683ms window) |
+| **E3** | fade (0 = this frame only) |
+
+PARAMS > display: **circle** and **axes** (off by default), **fade** 0–1.
+
+PARAMS > cheat (display only, audio unchanged):
+
+| cheat | what it does |
+|-------|----------------|
+| **off** | real L/R |
+| **quad** | mid vs delayed mid. mono sine → ellipse/circle |
+| **bloom** | delayed L mixed into R. fake width on dual-mono |
+| **mirror** | 4-fold reflection |
+| **kaleido** | 4-fold rotation |
+| **spin** | slow rotation. **cheat amt** = speed |
+
+**cheat amt** = delay (quad/bloom) or spin rate.
+
+### modes
+
+| mode | display |
+|------|---------|
+| **MS** | goniometer. mid vertical, side horizontal. mono = upright line. out-of-phase = flat. stereo = bloom. |
+| **XY** | classic lissajous. L → X, R → Y. in-phase mono = diagonal. |
+| **TIME** | dual-trace, L over R. rising-edge trigger on L. |
+
+default: **MS**, source **out**, auto-gain on.
+
+### source
+
+JACK tap into `SuperCollider:in`. restored to input on unload.
+
+| source | tap |
+|--------|-----|
+| **in** | hardware ADC |
+| **out** | master mix (monitor + engine + softcut + tape + fx) |
+| **both** | input + output summed |
+
+auto-gain and display gain live in lua. engine stores raw samples, so freeze then twist E1 still zooms the frame.
+
+## install
+
+```text
+rsync -va --exclude .git . norns.local:~/dust/code/scope/
+```
+
+then **SYSTEM > RESTART** once. later lua-only edits: reload the script.

@@ -4,12 +4,12 @@
 --
 -- K1: MS / XY / time
 -- K2: freeze
--- K3: source  in / out / both
+-- K3: random cheat
 -- E1: gain
 -- E2: timebase
 -- E3: fade
 --
--- v1.2.1
+-- v1.2.4
 
 engine.name = "Scope"
 
@@ -45,10 +45,10 @@ local FACE_R2 = (FACE_R - 2) * (FACE_R - 2) -- beam stays inside the ring
 -- ── state ────────────────────────────────────────────────
 local mode = 1          -- 1 MS, 2 XY, 3 time
 local frozen = false
-local source_idx = 2    -- out
+local source_idx = 3    -- I+O
 local gain = 1
 local hop_idx = 4
-local fade = 0.7
+local fade = 0
 local circle_on = false
 local axes_on = false
 local auto_on = true
@@ -59,9 +59,12 @@ local spin_ang = 0
 
 local CHROME_HOLD = 2.0
 local CHROME_FADE = 1.2
-local chrome_t = CHROME_HOLD + CHROME_FADE
+local chrome_t = 0
+local ready = false
+local waiting = true
 
 local function poke_chrome()
+  if not ready or waiting then return end
   chrome_t = CHROME_HOLD + CHROME_FADE
 end
 
@@ -198,7 +201,7 @@ end
 function init()
   params:add_separator("s_head", "s c o p e")
 
-  params:add_option("source", "source", SOURCE_NAMES, 2)
+  params:add_option("source", "source", SOURCE_NAMES, 3)
   params:set_action("source", function(v)
     source_idx = v
     route_source(v)
@@ -248,7 +251,7 @@ function init()
   end)
 
   params:add_control("fade", "fade",
-    controlspec.new(0, 1, 'lin', 0.01, 0.7, ''))
+    controlspec.new(0, 1, 'lin', 0.01, 0, ''))
   params:set_action("fade", function(v)
     fade = v
     poke_chrome()
@@ -258,16 +261,17 @@ function init()
   params:add_option("cheat", "cheat", CHEAT_NAMES, 1)
   params:set_action("cheat", function(v)
     cheat = v
-    poke_chrome()
   end)
   params:add_control("cheat_amt", "cheat amt",
     controlspec.new(0, 1, 'lin', 0.01, 0.5, ''))
   params:set_action("cheat_amt", function(v)
     cheat_amt = v
-    poke_chrome()
   end)
 
+  math.randomseed(os.time())
   params:bang()
+  ready = true
+  chrome_t = 0
 
   ui_metro = metro.init()
   ui_metro.time = 1 / 15
@@ -297,6 +301,7 @@ osc.event = function(path, args, from)
   wave_l, wave_r = l, r
 
   local p = peak_of(l, r)
+  if waiting and p > 0.015 then waiting = false end
   local target = ag
   if p > 0.02 then
     target = util.clamp(0.55 / p, 0.2, 12)
@@ -307,13 +312,18 @@ end
 -- ── controls ─────────────────────────────────────────────
 function key(n, z)
   if z == 0 then return end
-  poke_chrome()
+  if n ~= 3 then poke_chrome() end
   if n == 1 then
     params:set("mode", (mode % 3) + 1)
   elseif n == 2 then
     frozen = not frozen
   elseif n == 3 then
-    params:set("source", (source_idx % #SOURCES) + 1)
+    local m
+    repeat
+      m = math.random(2, #CHEAT_NAMES)
+    until m ~= cheat
+    params:set("cheat", m)
+    params:set("cheat_amt", 0.2 + math.random() * 0.75)
   end
 end
 
@@ -535,7 +545,7 @@ function redraw()
     if chrome_t < 0 then chrome_t = 0 end
   end
 
-  if not frozen then
+  if not frozen and not waiting then
     if cheat == 6 then
       spin_ang = spin_ang + 0.03 + cheat_amt * 0.18
     end
@@ -547,6 +557,17 @@ function redraw()
 
   screen.clear()
   screen.aa(0)
+
+  if waiting then
+    screen.font_size(8)
+    screen.level(4)
+    screen.move(64, 28)
+    screen.text_center("waiting for audio")
+    screen.move(64, 40)
+    screen.text_center("or play the tape")
+    screen.update()
+    return
+  end
 
   draw_grid()
 

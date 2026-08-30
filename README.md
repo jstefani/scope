@@ -15,12 +15,14 @@ CRT phosphor beam. listens to hardware input, master output, or both. analysis o
 |---------|----------|
 | **K1** | MS / XY / time |
 | **K2** | freeze (E1 still trims) |
-| **K3** | source: in / out / both |
+| **K3** | random cheat mode + amount (no chrome) |
 | **E1** | gain (trim; auto-gain on by default) |
 | **E2** | timebase (3ms–683ms window) |
 | **E3** | fade (0 = this frame only) |
 
-PARAMS > display: **circle** and **axes** (off by default), **fade** 0–1.
+source defaults to **I+O**. change it in PARAMS > source.
+
+PARAMS > display: **circle** and **axes** (off by default), **fade** 0–1 (default 0).
 
 PARAMS > cheat (display only, audio unchanged):
 

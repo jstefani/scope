@@ -2,14 +2,14 @@
 -- xy / ms oscilloscope
 -- input / output / both
 --
--- K1: MS / XY / time
+-- K1: MS / XY / wave
 -- K2: freeze
 -- K3: random cheat
 -- E1: gain
 -- E2: timebase
 -- E3: fade
 --
--- v1.2.5
+-- v1.3.0
 
 engine.name = "Scope"
 
@@ -33,9 +33,12 @@ local JACK_CANDIDATES = {
   {"crone:output_5", "crone:output_6"},
 }
 
-local HOPS = {1, 2, 4, 8, 16, 32, 64, 128, 256}
-local HOP_LABELS = {"3ms", "5ms", "11ms", "21ms", "43ms", "85ms", "171ms", "341ms", "683ms"}
-local MODE_NAMES = {"MS", "XY", "TIME"}
+local HOPS = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096}
+local HOP_LABELS = {
+  "3ms", "5ms", "11ms", "21ms", "43ms", "85ms", "171ms", "341ms", "683ms",
+  "1.4s", "2.7s", "5.5s", "11s"
+}
+local MODE_NAMES = {"MS", "XY", "WAVE"}
 local CHEAT_NAMES = {"off", "quad", "bloom", "mirror", "kaleido", "spin"}
 local CHEAT_SHORT = {"", "Q", "B", "M", "K", "S"}
 
@@ -44,7 +47,9 @@ local FACE_R2 = (FACE_R - 2) * (FACE_R - 2) -- beam stays inside the ring
 local SILENCE = 0.02
 
 -- ── state ────────────────────────────────────────────────
-local mode = 1          -- 1 MS, 2 XY, 3 time
+local mode = 1          -- 1 MS, 2 XY, 3 wave
+local wave_hz = nil
+local wave_dual = true
 local frozen = false
 local source_idx = 3    -- I+O
 local gain = 1
@@ -212,7 +217,7 @@ function init()
     poke_chrome()
   end)
 
-  params:add_option("mode", "mode", {"ms", "xy", "time"}, 1)
+  params:add_option("mode", "mode", {"ms", "xy", "wave"}, 1)
   params:set_action("mode", function(v)
     mode = v
     phos_clear()
@@ -236,6 +241,12 @@ function init()
   params:set_action("timebase", function(v)
     hop_idx = v
     engine.hop(HOPS[v])
+    poke_chrome()
+  end)
+
+  params:add_option("coupling", "coupling", {"ac", "dc"}, 1)
+  params:set_action("coupling", function(v)
+    engine.dc(v == 2 and 1 or 0)
     poke_chrome()
   end)
 
@@ -433,38 +444,86 @@ local function write_xy()
   stamp(pts)
 end
 
-local function write_time()
-  local y0l, y0r, amp = 22, 46, 12
-  local sl = {}
-  for i = 1, N do sl[i] = util.clamp(select(1, sample(i)), -1, 1) end
-  local trig = rising_zero(sl)
-  local start = trig - 32
+-- analysis traces: no cheat, AC or DC from the engine
+local function sample_raw(i)
+  local s = scale()
+  return wave_l[i] * s, wave_r[i] * s
+end
+
+local function peak_chan(which)
+  local p = 1e-6
+  for i = 1, N do
+    local a = math.abs(which == 1 and wave_l[i] or wave_r[i])
+    if a > p then p = a end
+  end
+  return p
+end
+
+local function est_hz(buf)
+  local h = 0.04
+  local prev, n, sum = nil, 0, 0
+  for i = 2, N do
+    if buf[i - 1] < -h and buf[i] >= 0 then
+      if prev then
+        sum = sum + (i - prev)
+        n = n + 1
+      end
+      prev = i
+    end
+  end
+  if n < 1 then return nil end
+  local sec = (sum / n) * HOPS[hop_idx] / 48000
+  if sec <= 0 then return nil end
+  return 1 / sec
+end
+
+local function write_wave()
+  local show_l = peak_chan(1) >= SILENCE
+  local show_r = peak_chan(2) >= SILENCE
+  if not show_l and not show_r then
+    wave_hz = nil
+    return
+  end
+  wave_dual = show_l and show_r
+
+  local trig_buf = {}
+  for i = 1, N do
+    local l, r = sample_raw(i)
+    trig_buf[i] = show_l and l or r
+  end
+  wave_hz = est_hz(trig_buf)
+
+  local trig = rising_zero(trig_buf)
+  local start = trig - 24
   if start < 1 then start = 1 end
 
-  local function y_at(src_i, y0)
-    local l, r = sample(src_i)
-    local v = (y0 == y0l) and l or r
-    return util.clamp(y0 - util.clamp(v, -1, 1) * amp, 9, 54)
-  end
-
-  local function trace(which)
-    local y0 = which == 1 and y0l or y0r
+  local function trace(which, y0, amp)
     local count = N - start + 1
     if count < 2 then return end
-    local px, py = 0, y_at(start, y0)
+    local function y_at(idx)
+      local l, r = sample_raw(idx)
+      local v = (which == 1) and l or r
+      return util.clamp(y0 - util.clamp(v, -1, 1) * amp, 8, 55)
+    end
+    local px, py = 0, y_at(start)
     for i = 1, count - 1 do
-      local idx = start + i
       local x = math.floor(i * 127 / (count - 1))
-      local y = y_at(idx, y0)
-      if math.abs(y - py) < 40 then
+      local y = y_at(start + i)
+      if math.abs(y - py) < 50 then
         phos_line(px, py, x, y, beam_add())
       end
       px, py = x, y
     end
   end
 
-  trace(1)
-  trace(2)
+  if wave_dual then
+    trace(1, 20, 11)
+    trace(2, 44, 11)
+  elseif show_l then
+    trace(1, 32, 22)
+  else
+    trace(2, 32, 22)
+  end
 end
 
 -- ── grid ─────────────────────────────────────────────────
@@ -520,8 +579,12 @@ end
 
 local function grid_time()
   screen.level(1)
-  screen.move(0, 22); screen.line(127, 22); screen.stroke()
-  screen.move(0, 46); screen.line(127, 46); screen.stroke()
+  if wave_dual then
+    screen.move(0, 20); screen.line(127, 20); screen.stroke()
+    screen.move(0, 44); screen.line(127, 44); screen.stroke()
+  else
+    screen.move(0, 32); screen.line(127, 32); screen.stroke()
+  end
 end
 
 local function draw_grid()
@@ -556,7 +619,7 @@ function redraw()
     if peak_of(wave_l, wave_r) >= SILENCE then
       if mode == 1 then write_ms()
       elseif mode == 2 then write_xy()
-      else write_time() end
+      else write_wave() end
     end
   end
 
@@ -591,7 +654,14 @@ function redraw()
     screen.level(math.max(1, br - 1))
     screen.move(0, 63)
     screen.text(HOP_LABELS[hop_idx])
-    if cheat > 1 then
+    if mode == 3 and wave_hz then
+      screen.move(64, 63)
+      if wave_hz >= 20 then
+        screen.text_center(string.format("%.0fHz", wave_hz))
+      else
+        screen.text_center(string.format("%.2fs", 1 / wave_hz))
+      end
+    elseif cheat > 1 then
       screen.move(36, 63)
       screen.text(CHEAT_SHORT[cheat])
     end

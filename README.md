@@ -13,14 +13,16 @@ CRT phosphor beam. listens to hardware input, master output, or both. analysis o
 
 | control | function |
 |---------|----------|
-| **K1** | MS / XY / time |
+| **K1** | MS / XY / WAVE |
 | **K2** | freeze (E1 still trims) |
 | **K3** | random cheat mode + amount (no chrome) |
 | **E1** | gain (trim; auto-gain on by default) |
-| **E2** | timebase (3ms–683ms window) |
+| **E2** | timebase (3ms–11s window) |
 | **E3** | fade (0 = this frame only) |
 
 source defaults to **I+O**. change it in PARAMS > source.
+
+PARAMS > **coupling**: **ac** (default, LeakDC) or **dc** (slow CV / LFO). norns line ins are still hardware-AC-ish; dc mode stops the software high-pass.
 
 PARAMS > display: **circle** and **axes** (off by default), **fade** 0–1 (default 0).
 
@@ -43,9 +45,9 @@ PARAMS > cheat (display only, audio unchanged):
 |------|---------|
 | **MS** | goniometer. mid vertical, side horizontal. mono = upright line. out-of-phase = flat. stereo = bloom. |
 | **XY** | classic lissajous. L → X, R → Y. in-phase mono = diagonal. |
-| **TIME** | dual-trace, L over R. rising-edge trigger on L. |
+| **WAVE** | triggered oscilloscope for synth audio and CV. L over R if both live; one channel fills the screen if the other is silent. rising-edge trigger. Hz / period in chrome. no cheat. |
 
-default: **MS**, source **out**, auto-gain on.
+default: **MS**, source **I+O**, auto-gain on, fade 0.
 
 ### source
 
@@ -65,4 +67,4 @@ auto-gain and display gain live in lua. engine stores raw samples, so freeze the
 rsync -va --exclude .git . norns.local:~/dust/code/scope/
 ```
 
-then **SYSTEM > RESTART** once. later lua-only edits: reload the script.
+then **SYSTEM > RESTART** after engine changes (`Engine_Scope.sc`). lua-only edits: reload the script.

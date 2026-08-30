@@ -11,14 +11,17 @@ Engine_Scope : CroneEngine {
         var lua = NetAddr("127.0.0.1", 10111);
         var server = context.server;
 
-        SynthDef(\scope_cap, { |inL, inR, hop = 8|
-            var bufL, bufR, phase, sigL, sigR, samplesL, samplesR, imp;
+        SynthDef(\scope_cap, { |inL, inR, hop = 8, dc = 0|
+            var bufL, bufR, phase, rawL, rawR, sigL, sigR, samplesL, samplesR, imp;
 
             bufL = LocalBuf(128);
             bufR = LocalBuf(128);
 
-            sigL = LeakDC.ar(In.ar(inL, 1));
-            sigR = LeakDC.ar(In.ar(inR, 1));
+            rawL = In.ar(inL, 1);
+            rawR = In.ar(inR, 1);
+            // dc=0: AC (LeakDC), dc=1: pass DC for slow CV / LFO
+            sigL = LeakDC.ar(rawL) * (1 - dc) + rawL * dc;
+            sigR = LeakDC.ar(rawR) * (1 - dc) + rawR * dc;
 
             phase = Phasor.ar(0, 1 / hop.max(1), 0, 128);
             BufWr.ar(sigL, bufL, phase);
@@ -44,6 +47,7 @@ Engine_Scope : CroneEngine {
         }, '/scope', server.addr);
 
         this.addCommand(\hop, "f", { |msg| synth.set(\hop, msg[1]); });
+        this.addCommand(\dc, "f", { |msg| synth.set(\dc, msg[1]); });
         this.addCommand(\gain, "f", { |msg| });
     }
 

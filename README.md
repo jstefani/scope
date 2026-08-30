@@ -20,7 +20,7 @@ CRT phosphor beam. listens to hardware input, master output, or both. analysis o
 | **E2** | timebase (3ms–11s window) |
 | **E3** | fade (0 = this frame only) |
 
-source defaults to **I+O**. change it in PARAMS > source.
+source defaults to **I+O**. change it in PARAMS > source. boot prompt ("waiting for audio / or play the tape") clears on signal or any key/enc.
 
 PARAMS > **coupling**: **ac** (default, LeakDC) or **dc** (slow CV / LFO). norns line ins are still hardware-AC-ish; dc mode stops the software high-pass.
 

@@ -9,7 +9,7 @@
 -- E2: timebase
 -- E3: fade
 --
--- v1.3.0
+-- v1.3.1
 
 engine.name = "Scope"
 
@@ -45,6 +45,7 @@ local CHEAT_SHORT = {"", "Q", "B", "M", "K", "S"}
 local FACE_X, FACE_Y, FACE_R = 64, 32, 24
 local FACE_R2 = (FACE_R - 2) * (FACE_R - 2) -- beam stays inside the ring
 local SILENCE = 0.02
+local HEAR = 0.004 -- boot-wait floor; below SILENCE so quiet input still starts the beam
 
 -- ── state ────────────────────────────────────────────────
 local mode = 1          -- 1 MS, 2 XY, 3 wave
@@ -74,12 +75,21 @@ local function poke_chrome()
   chrome_t = CHROME_HOLD + CHROME_FADE
 end
 
+local function hear(p)
+  if waiting and p > HEAR then waiting = false end
+end
+
+local function dismiss_wait()
+  waiting = false
+end
+
 local wave_l = {}
 local wave_r = {}
 for i = 1, N do wave_l[i] = 0; wave_r[i] = 0 end
 
 local phos = {}
 local ui_metro
+local route_clk
 
 -- ── JACK ─────────────────────────────────────────────────
 local function route_source(idx)
@@ -246,7 +256,7 @@ function init()
 
   params:add_option("coupling", "coupling", {"ac", "dc"}, 1)
   params:set_action("coupling", function(v)
-    engine.dc(v == 2 and 1 or 0)
+    if engine.dc ~= nil then engine.dc(v == 2 and 1 or 0) end
     poke_chrome()
   end)
 
@@ -287,6 +297,11 @@ function init()
   ready = true
   chrome_t = 0
 
+  route_clk = clock.run(function()
+    clock.sleep(0.25)
+    route_source(source_idx)
+  end)
+
   ui_metro = metro.init()
   ui_metro.time = 1 / 15
   ui_metro.event = function()
@@ -296,14 +311,17 @@ function init()
 end
 
 function cleanup()
+  if route_clk then clock.cancel(route_clk) end
   if ui_metro then ui_metro:stop() end
   route_source(1)
 end
 
 -- ── OSC ──────────────────────────────────────────────────
 osc.event = function(path, args, from)
-  if path ~= "/scope" or frozen then return end
-  if #args < 257 then return end
+  if path ~= "/scope" then return end
+  -- freeze must not block the first-audio detect or the boot wait never ends
+  if frozen and not waiting then return end
+  if #args < 1 + N then return end
 
   local phase = math.floor(args[1] or 0) % N
   local l, r = {}, {}
@@ -315,9 +333,10 @@ osc.event = function(path, args, from)
   wave_l, wave_r = l, r
 
   local p = peak_of(l, r)
-  if waiting and p > SILENCE then waiting = false end
+  hear(p)
+  if frozen then return end
   local target = ag
-  if p > 0.02 then
+  if p > SILENCE then
     target = util.clamp(0.55 / p, 0.2, 12)
   end
   ag = ag + (target - ag) * 0.1
@@ -326,7 +345,11 @@ end
 -- ── controls ─────────────────────────────────────────────
 function key(n, z)
   if z == 0 then return end
+  local was_waiting = waiting
+  if waiting then dismiss_wait() end
   if n ~= 3 then poke_chrome() end
+  -- K2 during the wait would freeze OSC and lock the prompt forever
+  if was_waiting and n == 2 then return end
   if n == 1 then
     params:set("mode", (mode % 3) + 1)
   elseif n == 2 then
@@ -342,6 +365,7 @@ function key(n, z)
 end
 
 function enc(n, d)
+  if waiting then dismiss_wait() end
   poke_chrome()
   if n == 1 then params:delta("gain", d)
   elseif n == 2 then params:delta("timebase", d)

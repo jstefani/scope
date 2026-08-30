@@ -9,7 +9,7 @@
 -- E2: timebase
 -- E3: fade
 --
--- v1.2.4
+-- v1.2.5
 
 engine.name = "Scope"
 
@@ -41,6 +41,7 @@ local CHEAT_SHORT = {"", "Q", "B", "M", "K", "S"}
 
 local FACE_X, FACE_Y, FACE_R = 64, 32, 24
 local FACE_R2 = (FACE_R - 2) * (FACE_R - 2) -- beam stays inside the ring
+local SILENCE = 0.02
 
 -- ── state ────────────────────────────────────────────────
 local mode = 1          -- 1 MS, 2 XY, 3 time
@@ -117,7 +118,9 @@ end
 local function inside_face(x, y)
   local dx = x - FACE_X
   local dy = y - FACE_Y
-  return (dx * dx + dy * dy) <= FACE_R2
+  local d2 = dx * dx + dy * dy
+  if d2 < 2.25 then return false end -- blank the origin
+  return d2 <= FACE_R2
 end
 
 local function phos_line(x0, y0, x1, y1, add)
@@ -301,7 +304,7 @@ osc.event = function(path, args, from)
   wave_l, wave_r = l, r
 
   local p = peak_of(l, r)
-  if waiting and p > 0.015 then waiting = false end
+  if waiting and p > SILENCE then waiting = false end
   local target = ag
   if p > 0.02 then
     target = util.clamp(0.55 / p, 0.2, 12)
@@ -550,9 +553,11 @@ function redraw()
       spin_ang = spin_ang + 0.03 + cheat_amt * 0.18
     end
     phos_decay(decay_factor())
-    if mode == 1 then write_ms()
-    elseif mode == 2 then write_xy()
-    else write_time() end
+    if peak_of(wave_l, wave_r) >= SILENCE then
+      if mode == 1 then write_ms()
+      elseif mode == 2 then write_xy()
+      else write_time() end
+    end
   end
 
   screen.clear()
